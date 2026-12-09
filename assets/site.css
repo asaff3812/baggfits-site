@@ -1,0 +1,13 @@
+:root{--v:#5B2EFF;--ink:#0E0E10;--mut:#55555F;--bg:#fff;--soft:#F4F4F6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Rubik,system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:var(--v)}header,main,footer{max-width:760px;margin:0 auto;padding:0 20px}
+header{display:flex;align-items:center;gap:18px;padding-top:22px;padding-bottom:10px}
+.logo{font-weight:800;font-size:22px;letter-spacing:.04em;text-decoration:none;color:var(--ink)}.logo span{color:var(--v)}
+header nav{margin-inline-start:auto;display:flex;gap:16px}header nav a{text-decoration:none;color:var(--ink);font-weight:500}
+h1{font-size:2.2rem;line-height:1.2;margin:28px 0 8px}h2{margin-top:34px}.lead{color:var(--mut);font-size:1.1rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin:24px 0}
+.card{display:block;background:var(--soft);border-radius:18px;padding:18px;text-decoration:none;color:var(--ink)}.card b{display:block;font-size:1.1rem;margin:8px 0 4px}.card small{color:var(--mut)}
+.tag{display:inline-block;background:var(--v);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+.tip{background:#EFEAFF;border-radius:14px;padding:12px 16px;margin:16px 0}
+ul.check li{margin:4px 0}footer{color:var(--mut);font-size:14px;padding-top:40px;padding-bottom:40px}
+.sw{display:flex;gap:8px;margin:10px 0}.sw i{width:38px;height:38px;border-radius:50%;border:1px solid #ddd;display:inline-block}
