@@ -175,14 +175,23 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
     for name, fn in (("birefnet", B.birefnet), ("isnet", B.isnet)):
         a = fn(img); votes.append(a); used.append(name)
 
-    cloth = _best_cloth(full_img, img, box) if mode == "worn" else {}
-    pre_flags, recovered = [], False
+    cloth, pre_flags, recovered = {}, [], False
     if mode == "worn":
-        cloth, pre_flags, recovered = _vet_and_complete(rgb, cloth, np.mean(votes, axis=0))
+        try:                                   # preferred: SegFormer (knows hair, skin, scarf, bag, skirt ...)
+            cloth = B.segformer_parts(img); used.append("segformer_b2_clothes")
+            cloth = {k: v for k, v in cloth.items() if (v > 0.5).mean() > 0.002}
+            top, bottom = "top" in cloth or "dress" in cloth, any(k in cloth for k in ("pants", "skirt", "dress"))
+            if not top: pre_flags.append("no 'upper' garment found")
+            if not bottom: pre_flags.append("no 'lower' garment found")
+        except Exception as e:                 # model not downloadable: fall back to u2net_cloth_seg
+            pre_flags.append(f"segformer unavailable ({type(e).__name__}); used fallback model")
+            cloth = _best_cloth(full_img, img, box)
+            cloth, f2, recovered = _vet_and_complete(rgb, cloth, np.mean(votes, axis=0))
+            pre_flags += f2
     if mode == "worn" and cloth:
         used.append("u2net_cloth_seg")
         # birefnet decides *where the person is*; the cloth model decides *which part is clothing*.
-        garment = np.clip(sum(cloth.values()), 0, 1)
+        garment = np.clip(sum(v for k, v in cloth.items() if k != "bag"), 0, 1)
         person = np.mean(votes, axis=0)
         votes = [np.minimum(v, np.maximum(garment, 0.0)) for v in votes] + [garment]
         fused = np.minimum(garment, np.maximum(person, 0.6 * garment))
@@ -220,8 +229,8 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
     parts = {}
     if mode == "worn":
         for k, m in cloth.items():
-            mm = _clean(keep_pieces=2, a=cv2.morphologyEx(m.astype(np.float32), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8)) * (alpha_final > 0.3))
-            if (mm > 0.5).mean() < 0.01: continue
+            mm = _clean(keep_pieces=2, a=cv2.morphologyEx(m.astype(np.float32), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)) * (alpha_final > 0.3))
+            if (mm > 0.5).mean() < 0.002: continue
             o = np.dstack([rgb, (np.clip(alpha_final * (cv2.GaussianBlur(mm, (0, 0), 1.2) > 0.4), 0, 1) * 255).astype(np.uint8)])
             parts[k] = _crop(Image.fromarray(o, "RGBA"), pad)
     return CutoutResult(pil, round(s, 1), flags, s < review_below, parts, used)

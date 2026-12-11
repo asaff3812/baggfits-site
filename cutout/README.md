@@ -5,7 +5,10 @@ It is meant to be moved into the app's backend repo.
 
 ## How it works
 1. **Person crop** (worn mode): isnet finds the person; everything else runs on a tight crop.
-2. **Several models vote**: BiRefNet-lite (fine edges), isnet (general), u2net_cloth_seg (upper / lower / full garment).
+2. **SegFormer b2 clothes** (Hugging Face, ONNX, 110 MB, downloaded on first run to ~/.cache/baggfits) names each garment:
+   top, pants, skirt, dress, belt, shoes, scarf, bag, hat, and knows hair and skin. It replaces u2net_cloth_seg, which is only the fallback.
+   Needs huggingface.co + us.aws.cdn.hf.co reachable.
+2b. **Several models vote**: BiRefNet-lite (fine edges), isnet (general), u2net_cloth_seg (upper / lower / full garment).
    The garment model runs on both the crop and the full frame; the one that picks less skin wins.
 3. **Fuse + clean**: largest piece, filled holes, smoothed edge.
 4. **Closed-form matting** in a narrow edge band (hair, fringe, soft fabric) + colour de-fringing, with a guard that
@@ -23,7 +26,7 @@ It is meant to be moved into the app's backend repo.
     r = cut_out("photo.jpg", mode="worn"); r.image, r.parts, r.score, r.needs_review
 
 ## Known limits (measured on 3 stock photos only, not on real app photos)
-- Hair is sometimes included in a dark jacket's mask.
+- SegFormer masks are low-res (1/4) so small items (shoes, belt) have blocky edges; matting only fixes the combined cut-out.
 - The score is a heuristic; calibrate the 70 threshold on real photos.
 - BiRefNet-lite instead of full BiRefNet: the full model needs ~10 GB RAM on CPU. Use a GPU to run it.
 - Models download from GitHub releases on first run (~1.5 GB total).

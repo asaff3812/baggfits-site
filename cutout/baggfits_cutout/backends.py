@@ -63,3 +63,33 @@ def _external(img: Image.Image, which: str) -> np.ndarray | None:
 
 def removebg(img): return _external(img, "removebg")
 def photoroom(img): return _external(img, "photoroom")
+
+
+# ---- SegFormer b2 clothes (18 classes: hair, skin parts, tops, pants, skirt, dress, belt, shoes, scarf, bag, hat) ----
+_SEGFORMER_URL = "https://huggingface.co/mattmdjaga/segformer_b2_clothes/resolve/main/onnx/model.onnx"
+_SEG_LABELS = {1: "hat", 4: "top", 5: "skirt", 6: "pants", 7: "dress", 8: "belt", 9: "shoes", 10: "shoes", 16: "bag", 17: "scarf"}
+
+
+@functools.lru_cache(maxsize=1)
+def _segformer():
+    import pathlib, urllib.request, onnxruntime as ort
+    p = pathlib.Path(os.environ.get("BAGGFITS_MODELS", pathlib.Path.home() / ".cache" / "baggfits")) / "segformer_b2_clothes.onnx"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(_SEGFORMER_URL, p.with_suffix(".part")); p.with_suffix(".part").rename(p)
+    return ort.InferenceSession(str(p), providers=["CPUExecutionProvider"])
+
+
+def segformer_parts(img: Image.Image) -> dict[str, np.ndarray]:
+    """Garment masks by name: top, skirt, pants, dress, belt, shoes, scarf, bag, hat (float 0/1, image size)."""
+    import cv2
+    s = _segformer()
+    x = np.asarray(img.resize((512, 512), Image.BILINEAR), np.float32) / 255
+    x = ((x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype(np.float32)
+    logits = s.run(None, {s.get_inputs()[0].name: x})[0][0]                       # (18, 128, 128)
+    up = np.stack([cv2.resize(c, img.size, interpolation=cv2.INTER_LINEAR) for c in logits])
+    cls = up.argmax(0)
+    out: dict[str, np.ndarray] = {}
+    for i, name in _SEG_LABELS.items():
+        out[name] = np.maximum(out.get(name, 0), (cls == i).astype(np.float32))
+    return out
