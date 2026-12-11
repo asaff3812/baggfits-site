@@ -61,10 +61,14 @@ def _clean(a: np.ndarray, keep_pieces: int = 1) -> np.ndarray:
     return a * cv2.dilate(m, np.ones((5, 5), np.uint8))   # zero outside kept pieces
 
 
+def _skin_mask(rgb: np.ndarray) -> np.ndarray:
+    ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
+    return (ycc[..., 1] > 135) & (ycc[..., 1] < 175) & (ycc[..., 2] > 85) & (ycc[..., 2] < 130) & (ycc[..., 0] > 60)
+
+
 def _skin_fraction(rgb: np.ndarray, mask: np.ndarray) -> float:
     """Share of masked pixels that look like skin (YCrCb range). A garment mask full of skin = wrong mask."""
-    ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
-    skin = (ycc[..., 1] > 135) & (ycc[..., 1] < 175) & (ycc[..., 2] > 85) & (ycc[..., 2] < 130) & (ycc[..., 0] > 60)
+    skin = _skin_mask(rgb)
     sel = mask > 0.5
     return float((skin & sel).sum() / max(sel.sum(), 1))
 
@@ -80,6 +84,40 @@ def _best_cloth(full_img, crop_img, box):
         m = np.clip(sum(c.values()), 0, 1)
         return _skin_fraction(rgb, m) + (1.0 if (m > 0.5).mean() < 0.01 else 0.0)
     return min(cands, key=bad)
+
+
+def _vet_and_complete(rgb, cloth: dict, person: np.ndarray) -> tuple[dict, list[str], bool]:
+    """1) drop garment masks that are mostly skin or tiny;
+       2) if the model found no upper (or no lower) garment although a person is there, recover it as
+          'person minus skin minus the other garment' in the right body band. Dark tops on dark backgrounds
+          are the usual case. Recovered parts are low confidence: the caller caps the score."""
+    flags, recovered = [], False
+    out = {}
+    for k, m in cloth.items():
+        if (m > 0.5).mean() < 0.004: continue
+        if _skin_fraction(rgb, m) > 0.5: flags.append(f"dropped '{k}' mask: mostly skin"); continue
+        out[k] = m
+    pb = person > 0.5
+    ys, xs = np.where(pb)
+    if len(ys) < 0.01 * pb.size: return out, flags, recovered
+    y0, h = ys.min(), ys.max() - ys.min()
+    have_full = "full" in out
+    skin = _skin_mask(rgb)
+    taken = cv2.dilate((np.clip(sum(out.values()), 0, 1) > 0.5).astype(np.uint8), np.ones((9, 9), np.uint8)) if out else np.zeros(pb.shape, np.uint8)
+    for name, (a, b) in (("upper", (0.18, 0.55)), ("lower", (0.45, 1.0))):
+        if name in out or have_full: continue
+        band = np.zeros(pb.shape, bool); band[int(y0 + a * h):int(y0 + b * h)] = True
+        res = pb & band & ~skin & (taken == 0)
+        res = cv2.morphologyEx(res.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(res, connectivity=8)
+        if n > 1:
+            i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            if st[i, cv2.CC_STAT_AREA] > 0.02 * pb.sum():
+                out[name] = (lab == i).astype(np.float32); recovered = True
+                flags.append(f"'{name}' recovered by fallback (low confidence)")
+                continue
+        flags.append(f"no '{name}' garment found")
+    return out, flags, recovered
 
 
 def _smooth(a: np.ndarray) -> np.ndarray:
@@ -138,7 +176,10 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
         a = fn(img); votes.append(a); used.append(name)
 
     cloth = _best_cloth(full_img, img, box) if mode == "worn" else {}
+    pre_flags, recovered = [], False
     if mode == "worn":
+        cloth, pre_flags, recovered = _vet_and_complete(rgb, cloth, np.mean(votes, axis=0))
+    if mode == "worn" and cloth:
         used.append("u2net_cloth_seg")
         # birefnet decides *where the person is*; the cloth model decides *which part is clothing*.
         garment = np.clip(sum(cloth.values()), 0, 1)
@@ -149,9 +190,12 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
         # weight BiRefNet higher: far better on fine edges
         fused = 0.65 * votes[0] + 0.35 * votes[1]
 
-    fused = _smooth(_clean(fused))
+    fused = _smooth(_clean(fused, keep_pieces=4 if mode == "worn" else 1))
     alpha_final, fg = _refine(rgb, fused, (fused > 0.5).astype(np.uint8))
     s, flags = score(alpha_final, votes)
+    flags = pre_flags + flags
+    if recovered: s = min(s, 65.0)
+    if any(f.startswith("no '") for f in flags): s = min(s, 55.0)
     if mode == "worn":
         sk = _skin_fraction(rgb, alpha_final)
         if sk > 0.35: s -= 30 * min(1, sk); flags.append(f"{sk:.0%} of the cut-out looks like skin")
@@ -176,10 +220,8 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
     parts = {}
     if mode == "worn":
         for k, m in cloth.items():
-            mm = _clean(m * (alpha_final > 0.3))
+            mm = _clean(keep_pieces=2, a=cv2.morphologyEx(m.astype(np.float32), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8)) * (alpha_final > 0.3))
             if (mm > 0.5).mean() < 0.01: continue
-            if _skin_fraction(rgb, mm) > 0.5:      # the model marked skin as clothing: drop the part
-                flags.append(f"dropped '{k}' part: mostly skin"); continue
             o = np.dstack([rgb, (np.clip(alpha_final * (cv2.GaussianBlur(mm, (0, 0), 1.2) > 0.4), 0, 1) * 255).astype(np.uint8)])
             parts[k] = _crop(Image.fromarray(o, "RGBA"), pad)
     return CutoutResult(pil, round(s, 1), flags, s < review_below, parts, used)
