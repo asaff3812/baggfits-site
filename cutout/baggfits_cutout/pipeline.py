@@ -16,8 +16,30 @@ class CutoutResult:
     used: list[str] = field(default_factory=list)
 
 
+def strip_screenshot_ui(img: Image.Image) -> Image.Image:
+    """If this is a phone screenshot of a social-media post, keep only the photo.
+    UI chrome has a white/near-white background; the photo is the longest run of rows that are almost
+    entirely non-white. Does nothing for ordinary photos."""
+    a = np.asarray(img)
+    nonwhite = (a.min(axis=2) < 235).mean(axis=1) > 0.9
+    best, cur, start, bs = 0, 0, 0, 0
+    for i, v in enumerate(nonwhite):
+        if v:
+            if cur == 0: start = i
+            cur += 1
+            if cur > best: best, bs = cur, start
+        else:
+            cur = 0
+    h = a.shape[0]
+    whitish_rows = 1 - nonwhite.mean()
+    if best > 0.25 * h and whitish_rows > 0.2 and img.height / img.width > 1.5:   # tall + plenty of white UI = screenshot
+        return img.crop((0, bs, img.width, bs + best))
+    return img
+
+
 def _load(img) -> Image.Image:
     img = ImageOps.exif_transpose(img if isinstance(img, Image.Image) else Image.open(img)).convert("RGB")
+    img = strip_screenshot_ui(img)
     s = 1024 / max(img.size)
     return img.resize((round(img.width * s), round(img.height * s)), Image.LANCZOS) if s < 1 else img
 
