@@ -1,0 +1,6 @@
+rembg[cpu]>=2.0.60
+pymatting>=1.1.12
+opencv-python-headless>=4.9
+numpy
+scipy
+pillow
