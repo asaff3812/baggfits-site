@@ -25,6 +25,10 @@ It is meant to be moved into the app's backend repo.
     from baggfits_cutout import cut_out
     r = cut_out("photo.jpg", mode="worn"); r.image, r.parts, r.score, r.needs_review
 
+## Sharpening
+Small cut-outs (<=400 px) get x4 detail recovery (Swin2SR compressed, ONNX, 55 MB). Only lightness comes from the model, colour
+stays from the original: the raw model shifted hues. Disable with `--no-sharpen`.
+
 ## Known limits (measured on 3 stock photos only, not on real app photos)
 - SegFormer masks are low-res (1/4) so small items (shoes, belt) have blocky edges; matting only fixes the combined cut-out.
 - The score is a heuristic; calibrate the 70 threshold on real photos.

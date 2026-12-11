@@ -9,11 +9,12 @@ def main():
     ap.add_argument("images", nargs="+"); ap.add_argument("-o", "--out", default="out")
     ap.add_argument("--mode", choices=["item", "worn"], default="item")
     ap.add_argument("--no-external", action="store_true")
+    ap.add_argument("--no-sharpen", action="store_true")
     a = ap.parse_args()
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     rows = []
     for p in a.images:
-        r = cut_out(p, a.mode, use_external=not a.no_external)
+        r = cut_out(p, a.mode, use_external=not a.no_external, sharpen=not a.no_sharpen)
         stem = pathlib.Path(p).stem
         r.image.save(out / f"{stem}.png")
         for k, im in r.parts.items(): im.save(out / f"{stem}.{k}.png")

@@ -174,7 +174,7 @@ def _refine(rgb: np.ndarray, soft: np.ndarray, hard: np.ndarray) -> tuple[np.nda
 
 
 def cut_out(image, mode: str = "item", use_external: bool = True, review_below: float = 70.0,
-            pad: float = 0.03) -> CutoutResult:
+            pad: float = 0.03, sharpen: bool = True) -> CutoutResult:
     """mode='item'  : a photo of a garment alone (flat-lay, hanger, floor).
        mode='worn'  : a photo of a person; returns each worn garment separately."""
     img = _load(image)
@@ -255,6 +255,12 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
             a_part = _refine_part(rgb, mm)
             o = np.dstack([rgb, (a_part * 255).astype(np.uint8)])
             parts[k] = _crop(Image.fromarray(o, "RGBA"), pad)
+    if sharpen:   # x4 detail recovery on small cut-outs, colour kept from the original (see upscale.py)
+        try:
+            from .upscale import upscale_rgba
+            pil = upscale_rgba(pil); parts = {k: upscale_rgba(v) for k, v in parts.items()}
+        except Exception as e:
+            flags.append(f"sharpen skipped ({type(e).__name__})")
     return CutoutResult(pil, round(s, 1), flags, s < review_below, parts, used)
 
 
