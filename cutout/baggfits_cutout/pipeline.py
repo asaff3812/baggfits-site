@@ -120,6 +120,27 @@ def _vet_and_complete(rgb, cloth: dict, person: np.ndarray) -> tuple[dict, list[
     return out, flags, recovered
 
 
+def _refine_part(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Matting for ONE garment on a tight window around it, so the edge band scales with the garment's own
+    size (a belt needs a 2px band, a sweater 8px). Falls back to a smoothed mask if matting drifts."""
+    hard = (_smooth(mask) > 0.5).astype(np.uint8)
+    ys, xs = np.where(hard)
+    if len(ys) == 0: return np.zeros(mask.shape, np.float32)
+    m = max(6, int(0.06 * max(ys.max() - ys.min(), xs.max() - xs.min())))
+    y0, y1, x0, x1 = max(0, ys.min() - m), min(hard.shape[0], ys.max() + m), max(0, xs.min() - m), min(hard.shape[1], xs.max() + m)
+    sub_rgb, sub_hard = rgb[y0:y1, x0:x1], hard[y0:y1, x0:x1]
+    # upscale small windows so the band has enough pixels to matte
+    f = max(1.0, 320 / max(sub_hard.shape))
+    if f > 1:
+        sub_rgb = cv2.resize(sub_rgb, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+        sub_hard = cv2.resize(sub_hard, (sub_rgb.shape[1], sub_rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
+    a, _ = _refine(sub_rgb, sub_hard.astype(np.float32), sub_hard)
+    a = np.clip(a, 0, 1).astype(np.float32)
+    if f > 1: a = cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+    out = np.zeros(mask.shape, np.float32); out[y0:y1, x0:x1] = a
+    return out
+
+
 def _smooth(a: np.ndarray) -> np.ndarray:
     """Round off jagged mask edges: blur then re-threshold, keeping a soft 1px ramp."""
     s = max(3, int(max(a.shape) / 200)) | 1
@@ -229,9 +250,10 @@ def cut_out(image, mode: str = "item", use_external: bool = True, review_below: 
     parts = {}
     if mode == "worn":
         for k, m in cloth.items():
-            mm = _clean(keep_pieces=2, a=cv2.morphologyEx(m.astype(np.float32), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)) * (alpha_final > 0.3))
+            mm = _clean(cv2.morphologyEx(m.astype(np.float32), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), keep_pieces=2)
             if (mm > 0.5).mean() < 0.002: continue
-            o = np.dstack([rgb, (np.clip(alpha_final * (cv2.GaussianBlur(mm, (0, 0), 1.2) > 0.4), 0, 1) * 255).astype(np.uint8)])
+            a_part = _refine_part(rgb, mm)
+            o = np.dstack([rgb, (a_part * 255).astype(np.uint8)])
             parts[k] = _crop(Image.fromarray(o, "RGBA"), pad)
     return CutoutResult(pil, round(s, 1), flags, s < review_below, parts, used)
 

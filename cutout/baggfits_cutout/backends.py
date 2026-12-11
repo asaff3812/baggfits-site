@@ -80,13 +80,17 @@ def _segformer():
     return ort.InferenceSession(str(p), providers=["CPUExecutionProvider"])
 
 
-def segformer_parts(img: Image.Image) -> dict[str, np.ndarray]:
+def segformer_parts(img: Image.Image, long_side: int = 896) -> dict[str, np.ndarray]:
     """Garment masks by name: top, skirt, pants, dress, belt, shoes, scarf, bag, hat (float 0/1, image size)."""
     import cv2
     s = _segformer()
-    x = np.asarray(img.resize((512, 512), Image.BILINEAR), np.float32) / 255
+    # higher input than the 512 it was trained on: the model is fully convolutional, and small items
+    # (shoes, belt, straps) get much cleaner edges. Aspect ratio kept, sides multiples of 32.
+    sc = long_side / max(img.size)
+    w, h = max(32, round(img.width * sc / 32) * 32), max(32, round(img.height * sc / 32) * 32)
+    x = np.asarray(img.resize((w, h), Image.BICUBIC), np.float32) / 255
     x = ((x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype(np.float32)
-    logits = s.run(None, {s.get_inputs()[0].name: x})[0][0]                       # (18, 128, 128)
+    logits = s.run(None, {s.get_inputs()[0].name: x})[0][0]                       # (18, h/4, w/4)
     up = np.stack([cv2.resize(c, img.size, interpolation=cv2.INTER_LINEAR) for c in logits])
     cls = up.argmax(0)
     out: dict[str, np.ndarray] = {}
