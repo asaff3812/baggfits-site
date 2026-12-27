@@ -119,3 +119,14 @@ ol li{margin:8px 0}ol li::marker{color:var(--v);font-weight:900}
 .collage{height:500px}.collage .s3{left:0;bottom:8%;top:auto}.collage .s4{left:4%;top:8%;bottom:auto;width:120px;height:120px}.collage .s5{left:34%;right:auto;top:0}
 .collage .r1{left:0;top:46%;z-index:2}.collage .r2{left:18%;right:auto;bottom:0;z-index:2}.collage-phone{right:4%;top:12px;z-index:1}
 @media(max-width:860px){.collage{height:500px}}
+
+/* product picks */
+.picks{list-style:none;padding:0;margin:20px 0 28px;display:grid;gap:16px}
+.pick{display:flex;border:var(--bd);border-radius:20px;overflow:hidden;background:#fff;box-shadow:4px 4px 0 var(--ink)}
+.article .narrow .pick{margin:0}
+.pick-art{flex:0 0 128px;display:grid;place-items:center;background:var(--lav);color:var(--v);border-inline-end:var(--bd)}.pick-art svg{width:76px;height:76px}
+.pick-body{padding:14px 18px 16px;min-width:0}.pick-body b{font-size:1.12rem;font-weight:800;margin-inline-end:10px}.price{font-weight:700;white-space:nowrap}
+.article .narrow .pick-body p{margin:4px 0 8px;font-size:1rem;line-height:1.5;color:var(--mut)}
+.shop{font-weight:800;color:var(--ink);text-decoration:none;border-bottom:3px solid var(--v)}.shop:hover{color:var(--v)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:480px){.pick-art{flex-basis:88px}.pick-art svg{width:56px;height:56px}}
